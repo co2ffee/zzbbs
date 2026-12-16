@@ -12,7 +12,8 @@ mkdir -p "$STATE"
 log() { echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 [ -e "$STATE/BACKEND_DISABLED" ] && exit 0
 
-exec 8>/var/lock/zzbbs-backend-autodeploy.lock
+# 注意：启动 java 时必须关掉 fd 8（start.sh 后面的 8>&-），否则 java 继承锁句柄、锁永远不释放
+exec 8>/var/lock/zzbbs-backend-autodeploy-v2.lock
 flock -n 8 || { log "[backend] 已有实例在运行，跳过"; exit 0; }
 # 人工正在跑 deploy.sh 时不抢
 if pgrep -f 'deploy.sh' >/dev/null 2>&1; then log "[backend] 检测到 deploy.sh 正在运行，跳过"; exit 0; fi
@@ -60,7 +61,7 @@ cp -f pybbs.jar "pybbs.jar.prev.$(date +%Y%m%d-%H%M%S)" 2>/dev/null
 ls -1t pybbs.jar.prev.* 2>/dev/null | tail -n +4 | xargs -r rm -f   # 只留最近 3 份
 mv -f pybbs.jar pybbs.jar.bak 2>/dev/null
 mv -f pybbs.jar.new pybbs.jar
-bash start.sh >> "$LOG" 2>&1
+bash start.sh >> "$LOG" 2>&1 8>&- 9>&-
 
 if wait_healthy 40; then
   echo "$ver" > "$STATE/backend.ver"
@@ -72,7 +73,7 @@ else
   bash shutdown.sh >> "$LOG" 2>&1; sleep 2
   mv -f pybbs.jar pybbs.jar.failed; mv -f pybbs.jar.bak pybbs.jar
   cp -f log.file log.file.failed 2>/dev/null
-  bash start.sh >> "$LOG" 2>&1
+  bash start.sh >> "$LOG" 2>&1 8>&- 9>&-
   if wait_healthy 40; then log "[backend] 已回滚，线上恢复；坏版本记为不再重试，失败日志 log.file.failed"
   else log "ERROR [backend] 回滚后仍不健康（若新版本已应用数据库迁移，旧 jar 可能无法启动），需要人工处理，见 log.file / log.file.failed"; fi
   echo "$ver" > "$STATE/backend.bad"
