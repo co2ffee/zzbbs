@@ -13,6 +13,8 @@ import co.yiiu.pybbs.service.IUserService;
 import co.yiiu.pybbs.util.FileUtil;
 import co.yiiu.pybbs.util.MyPage;
 import co.yiiu.pybbs.util.SpringContextUtil;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.springframework.stereotype.Service;
@@ -56,20 +58,79 @@ public class MarketService implements IMarketService {
 
     // ---------------------------------------------------------------- 工具
 
-    /** 付款后才给的内容：文本、文件类型（image / video）、文件地址；都没有就是 null */
-    private Map<String, Object> reward(String text, String type, String url) {
-        if (StringUtils.isEmpty(text) && StringUtils.isEmpty(url)) return null;
+    private static final int MAX_FILES = 20;
+
+    /**
+     * 付款后给的文件列表：新数据在 reward_files（JSON 数组），老数据只有单个 reward_type / reward_url。
+     * 每项是 {type: image|video, url}
+     */
+    private static List<Map<String, String>> files(String json, String type, String url) {
+        List<Map<String, String>> list = new ArrayList<>();
+        if (!StringUtils.isEmpty(json)) {
+            for (Object o : JSON.parseArray(json)) {
+                JSONObject f = (JSONObject) o;
+                Map<String, String> m = new LinkedHashMap<>();
+                m.put("type", f.getString("type"));
+                m.put("url", f.getString("url"));
+                list.add(m);
+            }
+        } else if (!StringUtils.isEmpty(url)) {
+            Map<String, String> m = new LinkedHashMap<>();
+            m.put("type", type);
+            m.put("url", url);
+            list.add(m);
+        }
+        return list;
+    }
+
+    /** 卖家提交的文件列表（JSON 数组字符串）：校验类型和地址，最多 MAX_FILES 个 */
+    private List<Map<String, String>> parseFiles(String rewardFiles) {
+        List<Map<String, String>> list = new ArrayList<>();
+        com.alibaba.fastjson.JSONArray arr;
+        try {
+            arr = JSON.parseArray(rewardFiles.trim().isEmpty() ? "[]" : rewardFiles);
+        } catch (Exception e) {
+            throw new co.yiiu.pybbs.exception.ApiException("文件列表格式不对");
+        }
+        ApiAssert.isTrue(arr.size() <= MAX_FILES, "最多放 " + MAX_FILES + " 个文件");
+        for (Object o : arr) {
+            ApiAssert.isTrue(o instanceof JSONObject, "文件列表格式不对");
+            JSONObject f = (JSONObject) o;
+            String type = f.getString("type");
+            String url = f.getString("url");
+            ApiAssert.isTrue("image".equals(type) || "video".equals(type), "文件类型只能是图片或视频");
+            ApiAssert.isTrue(!StringUtils.isEmpty(url) && url.length() <= 500, "文件地址不合法");
+            ApiAssert.isTrue(fileUtil.isOwnStorageUrl(url), "文件地址不合法");
+            Map<String, String> m = new LinkedHashMap<>();
+            m.put("type", type);
+            m.put("url", url);
+            list.add(m);
+        }
+        return list;
+    }
+
+    /**
+     * 付款后才给的内容：text 文本、files 文件列表；都没有就是 null。
+     * 为了兼容还没更新的页面，同时给出第一个文件的 type / url
+     */
+    private Map<String, Object> reward(String text, String filesJson, String type, String url) {
+        List<Map<String, String>> files = files(filesJson, type, url);
+        if (StringUtils.isEmpty(text) && files.isEmpty()) return null;
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("text", StringUtils.isEmpty(text) ? null : text);
-        m.put("type", StringUtils.isEmpty(url) ? null : type);
-        m.put("url", StringUtils.isEmpty(url) ? null : url);
+        m.put("files", files);
+        m.put("type", files.isEmpty() ? null : files.get(0).get("type"));
+        m.put("url", files.isEmpty() ? null : files.get(0).get("url"));
         return m;
     }
 
     private List<String> delivers(MarketItem i) {
         List<String> list = new ArrayList<>();
         if (!StringUtils.isEmpty(i.getRewardText())) list.add("text");
-        if (!StringUtils.isEmpty(i.getRewardUrl())) list.add(i.getRewardType());
+        // 有几种类型列几种（不重复）
+        for (Map<String, String> f : files(i.getRewardFiles(), i.getRewardType(), i.getRewardUrl())) {
+            if (!list.contains(f.get("type"))) list.add(f.get("type"));
+        }
         return list;
     }
 
@@ -105,7 +166,7 @@ public class MarketService implements IMarketService {
         m.put("mine", i.getSellerId().equals(currentUserId));
         m.put("inTime", i.getInTime());
         // 内容只给卖家自己编辑用（或后台审核），列表里的买家看不到
-        if (withReward) m.put("reward", reward(i.getRewardText(), i.getRewardType(), i.getRewardUrl()));
+        if (withReward) m.put("reward", reward(i.getRewardText(), i.getRewardFiles(), i.getRewardType(), i.getRewardUrl()));
         return m;
     }
 
@@ -131,7 +192,7 @@ public class MarketService implements IMarketService {
     @Override
     public Map<String, Object> save(User seller, Integer id, String name, String image, String description, Integer score,
                                     Integer stock, Boolean removeImage, String rewardText, String rewardType,
-                                    String rewardUrl, Boolean removeRewardFile) {
+                                    String rewardUrl, Boolean removeRewardFile, String rewardFiles) {
         ApiAssert.isTrue(Boolean.TRUE.equals(seller.getActive()), "你的帐号还没有激活，激活后才能上架商品");
         name = name == null ? "" : name.trim();
         ApiAssert.isTrue(name.length() >= 1 && name.length() <= 100, "商品名称要填，最多 100 个字");
@@ -153,10 +214,21 @@ public class MarketService implements IMarketService {
             ApiAssert.isTrue(rewardText.length() <= MAX_TEXT, "付款后给买家看的文本最多 " + MAX_TEXT + " 个字");
             clearText = rewardText.isEmpty();
         }
-        if (!StringUtils.isEmpty(rewardUrl)) {
+        // 新页面传 rewardFiles（整个文件列表，传了就以它为准）；老页面传单个 rewardUrl + rewardType / removeRewardFile
+        List<Map<String, String>> newFiles = null;
+        if (rewardFiles != null) {
+            newFiles = parseFiles(rewardFiles);
+        } else if (!StringUtils.isEmpty(rewardUrl)) {
             ApiAssert.isTrue("image".equals(rewardType) || "video".equals(rewardType), "文件类型只能是图片或视频");
             ApiAssert.isTrue(rewardUrl.length() <= 500, "文件地址太长");
             ApiAssert.isTrue(fileUtil.isOwnStorageUrl(rewardUrl), "文件地址不合法");
+            newFiles = new ArrayList<>();
+            Map<String, String> m = new LinkedHashMap<>();
+            m.put("type", rewardType);
+            m.put("url", rewardUrl);
+            newFiles.add(m);
+        } else if (Boolean.TRUE.equals(removeRewardFile)) {
+            newFiles = new ArrayList<>();
         }
 
         MarketItem item;
@@ -178,8 +250,8 @@ public class MarketService implements IMarketService {
 
         // 最终要有内容可卖（文本或文件至少一样），否则买家付了积分什么也拿不到
         boolean hasText = !clearText && (rewardText != null ? !rewardText.isEmpty() : !StringUtils.isEmpty(item.getRewardText()));
-        boolean hasFile = !StringUtils.isEmpty(rewardUrl)
-                || (!StringUtils.isEmpty(item.getRewardUrl()) && !Boolean.TRUE.equals(removeRewardFile));
+        boolean hasFile = newFiles != null ? !newFiles.isEmpty()
+                : !files(item.getRewardFiles(), item.getRewardType(), item.getRewardUrl()).isEmpty();
         ApiAssert.isTrue(hasText || hasFile, "请填写付款后给买家看的内容（文本，或者图片/视频）");
 
         item.setName(name);
@@ -189,9 +261,12 @@ public class MarketService implements IMarketService {
         item.setStock(stock);
         item.setUpdateTime(new Date());
         if (rewardText != null && !clearText) item.setRewardText(rewardText);
-        if (!StringUtils.isEmpty(rewardUrl)) {
-            item.setRewardUrl(rewardUrl);
-            item.setRewardType(rewardType);
+        // 文件统一存到 reward_files；老的单文件列清空（下面单独置空），避免两边重复
+        String filesJson = newFiles == null ? null : (newFiles.isEmpty() ? null : JSON.toJSONString(newFiles));
+        if (newFiles != null) {
+            item.setRewardFiles(filesJson);
+            item.setRewardUrl(null);
+            item.setRewardType(null);
         }
         if (id == null) {
             itemMapper.insert(item);
@@ -206,10 +281,9 @@ public class MarketService implements IMarketService {
                 itemMapper.update(null, new UpdateWrapper<MarketItem>().eq("id", id).set("reward_text", null));
                 item.setRewardText(null);
             }
-            if (Boolean.TRUE.equals(removeRewardFile) && StringUtils.isEmpty(rewardUrl)) {
-                itemMapper.update(null, new UpdateWrapper<MarketItem>().eq("id", id).set("reward_url", null).set("reward_type", null));
-                item.setRewardUrl(null);
-                item.setRewardType(null);
+            if (newFiles != null) {
+                itemMapper.update(null, new UpdateWrapper<MarketItem>().eq("id", id)
+                        .set("reward_files", filesJson).set("reward_url", null).set("reward_type", null));
             }
         }
         Map<Integer, User> sellers = new HashMap<>();
@@ -250,6 +324,7 @@ public class MarketService implements IMarketService {
         order.setRewardText(item.getRewardText());
         order.setRewardType(item.getRewardType());
         order.setRewardUrl(item.getRewardUrl());
+        order.setRewardFiles(item.getRewardFiles());
         order.setInTime(new Date());
         orderMapper.insert(order);
 
@@ -261,7 +336,7 @@ public class MarketService implements IMarketService {
         map.put("orderId", order.getId());
         map.put("cost", item.getScore());
         map.put("totalScore", latest.getScore());
-        map.put("reward", reward(item.getRewardText(), item.getRewardType(), item.getRewardUrl()));
+        map.put("reward", reward(item.getRewardText(), item.getRewardFiles(), item.getRewardType(), item.getRewardUrl()));
         return map;
     }
 
@@ -280,7 +355,7 @@ public class MarketService implements IMarketService {
             m.put("score", o.getScore());
             User seller = sellers.get(o.getSellerId());
             m.put("sellerName", seller == null ? null : seller.getUsername());
-            m.put("reward", reward(o.getRewardText(), o.getRewardType(), o.getRewardUrl()));
+            m.put("reward", reward(o.getRewardText(), o.getRewardFiles(), o.getRewardType(), o.getRewardUrl()));
             m.put("inTime", o.getInTime());
             return m;
         }).collect(Collectors.toList());

@@ -264,6 +264,57 @@ public class MarketApiTest extends AbstractApiTest {
                 (int) jdbc().queryForObject("select sold from market_item where id = ?", Integer.class, id));
     }
 
+    /** 一个商品可以放多个文件（图片、视频混着），买家付款后全部拿到；改文件不影响已经买到的人；老的单文件参数仍然可用 */
+    @Test
+    public void multipleRewardFiles() throws Exception {
+        User seller = userWithScore("mkfiles", 0);
+        User buyer = userWithScore("mkfilesb", 100);
+        String sToken = loginToken(seller.getUsername());
+        String bToken = loginToken(buyer.getUsername());
+        String base = "http://localhost:8080/static/upload/";
+        String three = "[{\"type\":\"video\",\"url\":\"" + base + "a.mp4\"},{\"type\":\"video\",\"url\":\"" + base + "b.mp4\"},"
+                + "{\"type\":\"image\",\"url\":\"" + base + "c.jpeg\"}]";
+        JsonNode r = call(withToken(post("/api/market/item"), sToken).param("name", "三个文件").param("score", "10")
+                .param("rewardFiles", three));
+        assertEquals(r.toString(), 200, r.path("code").asInt());
+        int id = r.path("detail").path("id").asInt();
+        assertEquals(3, r.path("detail").path("reward").path("files").size());
+
+        // 列表只告诉有哪些类型（不重复），不给地址
+        JsonNode items = call(withToken(get("/api/market/items"), bToken)).path("detail").path("items");
+        for (JsonNode i : items) if (i.path("id").asInt() == id) {
+            assertEquals("[\"video\",\"image\"]", i.path("delivers").toString());
+            assertFalse(i.toString().contains("a.mp4"));
+        }
+
+        JsonNode bought = buy(bToken, id).path("detail").path("reward");
+        assertEquals(3, bought.path("files").size());
+        assertEquals(base + "b.mp4", bought.path("files").get(1).path("url").asText());
+
+        // 卖家改成一个文件，已经买到的仍然是三个
+        call(withToken(post("/api/market/item"), sToken).param("id", String.valueOf(id)).param("name", "三个文件").param("score", "10")
+                .param("rewardFiles", "[{\"type\":\"image\",\"url\":\"" + base + "d.jpeg\"}]"));
+        assertEquals(3, call(withToken(get("/api/market/orders"), bToken)).path("detail").get(0).path("reward").path("files").size());
+        JsonNode mine = call(withToken(get("/api/market/my/items"), sToken)).path("detail").get(0).path("reward");
+        assertEquals(1, mine.path("files").size());
+
+        // 清空文件但没有文本：拒绝；外部地址、超过 20 个：拒绝
+        assertTrue(call(withToken(post("/api/market/item"), sToken).param("id", String.valueOf(id)).param("name", "x").param("score", "10")
+                .param("rewardFiles", "[]")).path("code").asInt() != 200);
+        assertTrue(call(withToken(post("/api/market/item"), sToken).param("id", String.valueOf(id)).param("name", "x").param("score", "10")
+                .param("rewardFiles", "[{\"type\":\"video\",\"url\":\"http://evil.example.com/a.mp4\"}]")).path("code").asInt() != 200);
+        StringBuilder many = new StringBuilder("[");
+        for (int i = 0; i < 21; i++) many.append(i == 0 ? "" : ",").append("{\"type\":\"image\",\"url\":\"").append(base).append(i).append(".jpeg\"}");
+        assertTrue(call(withToken(post("/api/market/item"), sToken).param("id", String.valueOf(id)).param("name", "x").param("score", "10")
+                .param("rewardFiles", many.append("]").toString())).path("code").asInt() != 200);
+
+        // 老页面的单文件参数：变成只有这一个文件
+        JsonNode legacy = call(withToken(post("/api/market/item"), sToken).param("name", "老页面").param("score", "5")
+                .param("rewardUrl", base + "e.mp4").param("rewardType", "video"));
+        assertEquals(1, legacy.path("detail").path("reward").path("files").size());
+        assertEquals(base + "e.mp4", legacy.path("detail").path("reward").path("url").asText());
+    }
+
     @Test
     public void requiresLogin() throws Exception {
         mvc.perform(get("/api/market/items")).andExpect(status().isOk());

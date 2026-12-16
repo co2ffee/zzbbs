@@ -28,6 +28,8 @@ public class MarketItem implements Serializable {
     private String rewardText;
     private String rewardType;
     private String rewardUrl;
+    // 多个文件：JSON 数组 [{"type":"image|video","url":"..."}]；老数据只有上面的单个文件
+    private String rewardFiles;
     private Date inTime;
     private Date updateTime;
 
@@ -55,6 +57,8 @@ public class MarketItem implements Serializable {
     public void setRewardType(String rewardType) { this.rewardType = rewardType; }
     public String getRewardUrl() { return rewardUrl; }
     public void setRewardUrl(String rewardUrl) { this.rewardUrl = rewardUrl; }
+    public String getRewardFiles() { return rewardFiles; }
+    public void setRewardFiles(String rewardFiles) { this.rewardFiles = rewardFiles; }
     public Date getInTime() { return inTime; }
     public void setInTime(Date inTime) { this.inTime = inTime; }
     public Date getUpdateTime() { return updateTime; }
