@@ -415,55 +415,6 @@ public class FileUtil {
 		return keys;
 	}
 
-
-	public static void main(String[] args) {
-		String backBlazeKeyId = "00589e584a142a10000000002";
-		String backBlazeKey = "K0054CpWrw7cuHmcJ0DqbrxSrMlpOpk";
-		String backBlazeBucket = "dljblob";
-		String backBlazeDomain = "https://cdn.dljdlj.top";
-		String endpoint = "https://s3.us-east-005.backblazeb2.com";
-		String fileName = StringUtil.uuid();
-		String suffix = ".jpeg";
-		fileName += suffix;
-
-		// 注意：Backblaze B2 S3兼容API在签名时使用的region必须是us-east-1，
-		// 而不是endpoint中的us-east-005，否则会导致签名不匹配
-		Region region = Region.of("us-east-1");
-
-
-		try (S3Presigner presigner = S3Presigner.builder()
-				.endpointOverride(URI.create(endpoint))
-				.region(region)
-				.credentialsProvider(
-						StaticCredentialsProvider.create(
-								AwsBasicCredentials.create(
-										backBlazeKeyId,
-										backBlazeKey
-								)
-						)
-				)
-				.build()) {
-
-			PutObjectRequest objectRequest = PutObjectRequest.builder()
-					.bucket(backBlazeBucket)
-					.key(fileName)
-					.build();
-
-			PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
-					.signatureDuration(Duration.ofMinutes(10)) // The URL will expire in 10 minutes.
-					.putObjectRequest(objectRequest)
-					.build();
-
-			PresignedPutObjectRequest presignedRequest = presigner.presignPutObject(presignRequest);
-			String myURL = presignedRequest.url().toString();
-			System.out.println("Presigned URL to upload to: [{}]" + myURL);
-			System.out.println("Which HTTP method needs to be used when uploading: [{}]" +
-					presignedRequest.httpRequest().method());
-
-			System.out.println(presignedRequest.url());
-		}
-	}
-
 	/**
 	 * 是不是自己存储域名（backblaze_domain / static_url）下的地址。
 	 * 用来校验前端直传后提交上来的头像、标签图标等地址，避免被写入任意外部地址。
