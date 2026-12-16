@@ -18,7 +18,7 @@ public interface IMarketService {
     /** 新增（id 为空）或修改；只能改自己的、没被管理员下架的商品 */
     Map<String, Object> save(User seller, Integer id, String name, String image, String description, Integer score,
                              Integer stock, Boolean removeImage, String rewardText, String rewardType,
-                             String rewardUrl, Boolean removeRewardFile);
+                             String rewardUrl, Boolean removeRewardFile, String rewardFiles);
 
     /** 卖家上架 / 下架自己的商品（管理员下架的不能自己重新上架） */
     void setOnSale(Integer sellerId, Integer id, boolean onSale);

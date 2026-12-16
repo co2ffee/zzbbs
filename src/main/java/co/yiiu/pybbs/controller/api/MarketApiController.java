@@ -37,13 +37,15 @@ public class MarketApiController extends BaseApiController {
     }
 
     // 上架（不传 id）或修改（传 id）。修改时 image / rewardText 不传 = 不变，rewardText 传空字符串 = 清空，
-    // removeImage / removeRewardFile = true 去掉图片 / 文件。至少要有文本或文件
+    // removeImage / removeRewardFile = true 去掉图片 / 文件。至少要有文本或文件。
+    // rewardFiles：多个文件，JSON 数组 [{"type":"image|video","url":"..."}]，传了就替换整个文件列表（"[]" = 清空），最多 20 个
+    // （老的单个 rewardUrl + rewardType 仍然支持）
     @PostMapping("/item")
     public Result save(Integer id, String name, String image, String description, Integer score, Integer stock,
                        Boolean removeImage, String rewardText, String rewardType, String rewardUrl,
-                       Boolean removeRewardFile) {
+                       Boolean removeRewardFile, String rewardFiles) {
         return success(marketService.save(getApiUser(), id, name, image, description, score, stock, removeImage,
-                rewardText, rewardType, rewardUrl, removeRewardFile));
+                rewardText, rewardType, rewardUrl, removeRewardFile, rewardFiles));
     }
 
     // 下架

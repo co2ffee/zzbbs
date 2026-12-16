@@ -78,7 +78,7 @@
 | `GET /api/exchange/orders` | 我的兑换记录和兑换到的内容 `reward`（状态：1 已兑换、2 已取消，取消后不再给内容；0 是老的待处理记录） | —（新功能） |
 | `GET /api/market/items` | 用户集市：上架中的商品（卖家、价格、库存、已卖数、`delivers` 会得到什么类型的内容，不含内容本身）和当前用户积分 | —（新功能） |
 | `GET /api/market/my/items` | 我上架过的商品（含内容 `reward`，方便编辑） | —（新功能） |
-| `POST /api/market/item` | 上架（不传 `id`）或修改：`name`、`score`（卖家自己定价）、`stock`（-1 不限量）、`description`、`image`、`rewardText`、`rewardUrl`+`rewardType`（直传后的 fileUrl）、`removeImage`、`removeRewardFile`；至少要有文本或文件，每人最多同时 20 件 | —（新功能） |
+| `POST /api/market/item` | 上架（不传 `id`）或修改：`name`、`score`（卖家自己定价）、`stock`（-1 不限量）、`description`、`image`、`rewardText`、`rewardFiles`（多个文件，JSON 数组 `[{"type":"image|video","url":"..."}]`，传了就替换整个列表，最多 20 个；老的单个 `rewardUrl`+`rewardType` 仍然支持）、`removeImage`、`removeRewardFile`；返回的 `reward` 里有 `files` 列表；至少要有文本或文件，每人最多同时 20 件 | —（新功能） |
 | `POST /api/market/item/{id}/on`、`/off` | 卖家重新上架 / 下架（管理员下架的不能自己上架） | —（新功能） |
 | `POST /api/market/item/{id}/buy` | 购买：原子地占库存、扣买家积分、全额加给卖家，成功后返回 `reward`；不能买自己的 | —（新功能） |
 | `GET /api/market/orders`、`/sales` | 我买到的（含内容）/ 我卖出的（买家、收入） | —（新功能） |
