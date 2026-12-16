@@ -83,6 +83,7 @@
 | `POST /api/market/item/{id}/buy` | 购买：原子地占库存、扣买家积分、全额加给卖家，成功后返回 `reward`；不能买自己的 | —（新功能） |
 | `GET /api/market/orders`、`/sales` | 我买到的（含内容）/ 我卖出的（买家、收入） | —（新功能） |
 | `GET /admin/market/item/list`、`POST /item/remove`、`/item/restore` | 后台审核集市商品（能看到内容）、违规下架 / 恢复 | —（新功能） |
+| `GET /admin/file/orphan/list?graceDays=`、`POST /admin/file/orphan/delete`（表单 `keys` 可重复） | 存储桶疑似废弃文件（没被引用、上传超过 N 天）列表和批量删除；删除前后端重新检查，已被引用的放在 `skipped` 返回 | —（新功能） |
 | `GET /api/comment/{id}` | 取单条评论（编辑页用） | `/comment/edit/{id}` 页面 |
 | 话题详情 `GET /api/topic/{id}` 增加 `otherTopics` | 作者的其他话题 | `tag_other_topic` |
 
