@@ -52,6 +52,7 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
@@ -397,6 +398,29 @@ public class FileUtil {
 		} catch (Exception e) {
 			log.error("batch delete backblaze objects fail: {}", keys, e);
 		}
+	}
+
+	/**
+	 * 批量删除并返回真正删掉的 key（每批最多 1000 个，这是 S3 DeleteObjects 的上限）。
+	 * 和 {@link #deleteBackblazeObjects} 不同：出错时抛异常、不吞掉，废弃文件清理需要知道实际删了哪些。
+	 */
+	public List<String> deleteBackblazeObjectsChecked(List<String> keys) {
+		List<String> deleted = new ArrayList<>();
+		if (keys == null || keys.isEmpty()) return deleted;
+		try (S3Client s3Client = buildBackblazeS3Client()) {
+			for (int from = 0; from < keys.size(); from += 1000) {
+				List<ObjectIdentifier> ids = keys.subList(from, Math.min(from + 1000, keys.size())).stream()
+						.map(key -> ObjectIdentifier.builder().key(key).build())
+						.collect(Collectors.toList());
+				DeleteObjectsResponse response = s3Client.deleteObjects(DeleteObjectsRequest.builder()
+						.bucket(BACKBLAZE_BUCKET_NAME)
+						.delete(Delete.builder().objects(ids).build())
+						.build());
+				response.deleted().forEach(d -> deleted.add(d.key()));
+				response.errors().forEach(e -> log.error("delete backblaze object fail: {} {} {}", e.key(), e.code(), e.message()));
+			}
+		}
+		return deleted;
 	}
 
 	/**

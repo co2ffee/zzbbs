@@ -38,8 +38,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 public class AdminApiTest extends AbstractApiTest {
 
     // 迁移脚本里内置的超级管理员：admin / 123123
-    private static final String SEED_ADMIN = "admin";
-    private static final String SEED_PASSWORD = "123123";
+    static final String SEED_ADMIN = "admin";
+    static final String SEED_PASSWORD = "123123";
 
     @Autowired
     private IAdminUserService adminUserService;
