@@ -42,6 +42,16 @@ wait_healthy() {
   return 1
 }
 
+# 自愈：后端进程不在且接口不通，就先拉起来（不管有没有新版本）
+if ! pgrep -f 'pybbs.jar' >/dev/null 2>&1; then
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:8089/api/site || true)
+  if [ "$code" != "200" ]; then
+    log "ERROR [backend] 发现后端没在运行，自动启动"
+    ( cd "$BASE" && bash start.sh >> "$LOG" 2>&1 8>&- 9>&- )
+    if wait_healthy 40; then log "[backend] 自动启动成功"; else log "ERROR [backend] 自动启动后仍不健康，需要人工处理，见 log.file"; fi
+  fi
+fi
+
 if ! ver=$(remote_version); then log "WARN [backend] 取不到远端版本，不动线上，下个周期再试"; exit 0; fi
 cur=$(cat "$STATE/backend.ver" 2>/dev/null || true)
 bad=$(cat "$STATE/backend.bad" 2>/dev/null || true)
