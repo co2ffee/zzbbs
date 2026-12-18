@@ -66,6 +66,7 @@
 | 接口 | 作用 | 替代了原来的 |
 |---|---|---|
 | `GET /api/search?keyword=&pageNo=` | 搜索话题 | Freemarker `tag_search` |
+| `POST /api/getUploadUrl?type=avatar\|topic\|video\|file` | 取存储桶预签名上传地址，浏览器直传后用返回的 `fileUrl`；`type=file`（附件）还要带 `ext`（扩展名，html/svg/js 等不允许）和 `size`（字节，不能超过 `upload_file_size_limit` MB） | 后端中转上传 |
 | `GET /api/top100?limit=` | 积分榜（只返回 id/用户名/头像/积分） | `tag_score` |
 | `GET /api/site` | 站点公开配置（名称、分页大小、上传限制、是否开启短信、第三方登录列表、websocket） | `site` 全局变量、`tag_social_list` |
 | `GET /api/settings` | 当前登录用户的最新信息 | 设置页的服务端渲染 |
