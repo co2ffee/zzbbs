@@ -282,15 +282,28 @@ public class IndexApiController extends BaseApiController {
 	// 上传图片
 	@PostMapping("/getUploadUrl")
 	@ResponseBody
-	public Result getUploadUrl(String type) {
+	public Result getUploadUrl(String type, String ext, Long size) {
 		log.info("policy controller");
 		User user = getApiUser();
 		ApiAssert.isTrue(user.getActive(), "你的帐号还没有激活，请去个人设置页面激活帐号");
 		ApiAssert.notEmpty(type, "上传文件类型不能为空");
-		ApiAssert.isTrue(Arrays.asList("avatar", "topic", "video").contains(type.toLowerCase()), "上传类型不在处理范围内");
+		ApiAssert.isTrue(Arrays.asList("avatar", "topic", "video", "file").contains(type.toLowerCase()), "上传类型不在处理范围内");
+		String fileExt = null;
+		if (type.equalsIgnoreCase("file")) {
+			// 附件：size 是浏览器报的文件大小。预签名直传没法在服务端卡大小，这里和前端一样只做提示性的限制
+			long limitMb = 50;
+			try {
+				limitMb = Long.parseLong(String.valueOf(systemConfigService.selectAllConfig().get("upload_file_size_limit")).trim());
+			} catch (Exception ignored) {
+			}
+			ApiAssert.isTrue(limitMb > 0, "站点没有开放上传附件");
+			ApiAssert.isTrue(size == null || size <= limitMb * 1024 * 1024, "附件不能超过 " + limitMb + "MB");
+			fileExt = FileUtil.attachmentExt(ext);
+			ApiAssert.notNull(fileExt, "不支持上传这种类型的文件");
+		}
 		Map<String, Object> resultMap = new HashMap<>();
 		List<String> urls = new ArrayList<>();
-		String url = fileUtil.awsBlazeUpload(null, type, null);
+		String url = fileUtil.awsBlazeUpload(null, type, null, fileExt);
 		urls.add(url);
 		resultMap.put("urls", urls);
 		return success(resultMap);

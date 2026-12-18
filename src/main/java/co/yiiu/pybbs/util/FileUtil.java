@@ -11,6 +11,7 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -261,6 +262,29 @@ public class FileUtil {
 	}
 
 	public String awsBlazeUpload(MultipartFile file, String fileType, String customPath) {
+		return awsBlazeUpload(file, fileType, customPath, null);
+	}
+
+	/** 附件不允许的扩展名：浏览器会当网页/脚本执行的类型，放在存储域名下可能被拿来做钓鱼或 XSS */
+	private static final java.util.Set<String> BLOCKED_ATTACHMENT_EXTS = new java.util.HashSet<>(Arrays.asList(
+			"html", "htm", "xhtml", "xht", "shtml", "mht", "mhtml", "svg", "svgz", "xml", "xsl", "js", "mjs"));
+
+	/**
+	 * 附件扩展名：转小写，只允许 1~10 位字母数字；没有扩展名用 bin。不允许的类型返回 null。
+	 */
+	public static String attachmentExt(String ext) {
+		if (StringUtils.isEmpty(ext)) return "bin";
+		String e = ext.trim().toLowerCase();
+		if (e.startsWith(".")) e = e.substring(1);
+		if (e.isEmpty()) return "bin";
+		if (!e.matches("[a-z0-9]{1,10}") || BLOCKED_ATTACHMENT_EXTS.contains(e)) return null;
+		return e;
+	}
+
+	/**
+	 * @param ext 只在 fileType=file（附件）时使用，调用方先用 {@link #attachmentExt} 校验过
+	 */
+	public String awsBlazeUpload(MultipartFile file, String fileType, String customPath, String ext) {
 		String backBlazeKeyId = systemConfigService.selectAllConfig().get("backblaze_keyid");
 		String backBlazeKey = systemConfigService.selectAllConfig().get("backblaze_key");
 		String backBlazeDomain = systemConfigService.selectAllConfig().get("backblaze_domain");
@@ -274,6 +298,8 @@ public class FileUtil {
 		} else if (fileType.equalsIgnoreCase("video")) { // 视频上传
 			String suffix = ".mp4";
 			fileName += suffix;
+		} else if (fileType.equalsIgnoreCase("file")) { // 附件：保留原来的扩展名，原文件名放在帖子内容的链接文字里
+			fileName += "." + ext;
 		} else {
 			log.error("上传类型不在处理范围内");
 		}
