@@ -1,5 +1,7 @@
 package co.yiiu.pybbs.service.impl;
 
+import co.yiiu.pybbs.model.ScoreLog;
+
 import co.yiiu.pybbs.config.service.EmailService;
 import co.yiiu.pybbs.config.service.TelegramBotService;
 import co.yiiu.pybbs.config.websocket.MyWebSocket;
@@ -38,6 +40,8 @@ public class CommentService implements ICommentService {
 
     private final Logger log = LoggerFactory.getLogger(CommentService.class);
 
+    @Resource
+    private ScoreService scoreService;
     @Resource
     private CommentMapper commentMapper;
     @Resource
@@ -98,9 +102,8 @@ public class CommentService implements ICommentService {
         topicService.update(topic, null);
 
         // 增加用户积分
-        user.setScore(user.getScore() + Integer.parseInt(systemConfigService.selectAllConfig().get
-                ("create_comment_score")));
-        userService.update(user);
+        scoreService.change(user, Integer.parseInt(systemConfigService.selectAllConfig().get("create_comment_score")),
+                ScoreLog.COMMENT_CREATE, topic.getTitle(), comment.getId());
 
         // 通知
         // 给评论的作者发通知
@@ -202,21 +205,20 @@ public class CommentService implements ICommentService {
         // 将点赞用户id的字符串转成集合
         Set<String> strings = StringUtils.commaDelimitedListToSet(upIds);
         // 把新的点赞用户id添加进集合，这里用set，正好可以去重，如果集合里已经有用户的id了，那么这次动作被视为取消点赞
-        Integer userScore = user.getScore();
-        if (strings.contains(String.valueOf(user.getId()))) { // 取消点赞行为
+        int upScore = Integer.parseInt(systemConfigService.selectAllConfig().get("up_comment_score"));
+        boolean cancel = strings.contains(String.valueOf(user.getId()));
+        if (cancel) { // 取消点赞行为
             strings.remove(String.valueOf(user.getId()));
-            userScore -= Integer.parseInt(systemConfigService.selectAllConfig().get("up_comment_score"));
         } else { // 点赞行为
             strings.add(String.valueOf(user.getId()));
-            userScore += Integer.parseInt(systemConfigService.selectAllConfig().get("up_comment_score"));
         }
         // 再把这些id按逗号隔开组成字符串
         comment.setUpIds(StringUtils.collectionToCommaDelimitedString(strings));
         // 更新评论
         this.update(comment);
         // 增加用户积分
-        user.setScore(userScore);
-        userService.update(user);
+        scoreService.change(user, cancel ? -upScore : upScore, cancel ? ScoreLog.COMMENT_UNVOTE : ScoreLog.COMMENT_VOTE,
+                excerpt(comment.getContent()), comment.getId());
         return strings.size();
     }
 
@@ -234,9 +236,8 @@ public class CommentService implements ICommentService {
             // 减去用户积分（用户可能已被删除）
             User user = userService.selectById(comment.getUserId());
             if (user != null) {
-                user.setScore(user.getScore() - Integer.parseInt(systemConfigService.selectAllConfig().get
-                        ("delete_comment_score").toString()));
-                userService.update(user);
+                scoreService.change(user.getId(), -Integer.parseInt(systemConfigService.selectAllConfig().get
+                        ("delete_comment_score").toString()), ScoreLog.COMMENT_DELETE, excerpt(comment.getContent()), comment.getId());
             }
             // 删除评论
             commentMapper.deleteById(comment.getId());
@@ -254,10 +255,8 @@ public class CommentService implements ICommentService {
         topic.setCommentCount(topic.getCommentCount() + 1);
         topicService.update(topic, null);
         // 加回用户积分
-        User user = userService.selectById(comment.getUserId());
-        user.setScore(user.getScore() + Integer.parseInt(systemConfigService.selectAllConfig().get
-                ("delete_comment_score").toString()));
-        userService.update(user);
+        scoreService.change(comment.getUserId(), Integer.parseInt(systemConfigService.selectAllConfig().get
+                ("delete_comment_score").toString()), ScoreLog.COMMENT_RESTORE, excerpt(comment.getContent()), comment.getId());
         // 恢复（使用自定义SQL绕过@TableLogic的deleted=0过滤）
         commentMapper.restoreById(comment.getId());
     }
@@ -288,5 +287,12 @@ public class CommentService implements ICommentService {
     @Override
     public int countToday() {
         return commentMapper.countToday(TodayRange.start(), TodayRange.end());
+    }
+
+    /** 积分明细里显示的评论摘要 */
+    private static String excerpt(String content) {
+        if (content == null) return null;
+        String text = content.replaceAll("\\s+", " ").trim();
+        return text.length() > 60 ? text.substring(0, 60) + "…" : text;
     }
 }

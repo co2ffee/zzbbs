@@ -1,5 +1,7 @@
 package co.yiiu.pybbs.service.impl;
 
+import co.yiiu.pybbs.model.ScoreLog;
+
 import co.yiiu.pybbs.mapper.TopicMapper;
 import co.yiiu.pybbs.util.TodayRange;
 import co.yiiu.pybbs.model.Tag;
@@ -32,6 +34,8 @@ import java.util.Set;
 @Transactional
 public class TopicService implements ITopicService {
 
+    @Resource
+    private ScoreService scoreService;
     @Resource
     private TopicMapper topicMapper;
     @Resource
@@ -117,8 +121,8 @@ public class TopicService implements ITopicService {
         topic.setCommentCount(0);
         topicMapper.insert(topic);
         // 增加用户积分
-        user.setScore(user.getScore() + Integer.parseInt(systemConfigService.selectAllConfig().get("create_topic_score").toString()));
-        userService.update(user);
+        scoreService.change(user, Integer.parseInt(systemConfigService.selectAllConfig().get("create_topic_score").toString()),
+                ScoreLog.TOPIC_CREATE, topic.getTitle(), topic.getId());
         if (!StringUtils.isEmpty(tags)) {
             // 保存标签
             List<Tag> tagList = tagService.insertTag(Jsoup.clean(tags, Whitelist.none()));
@@ -180,10 +184,8 @@ public class TopicService implements ITopicService {
     @Override
     public void delete(Topic topic) {
         // 减去用户积分
-        User user = userService.selectById(topic.getUserId());
-        user.setScore(user.getScore() - Integer.parseInt(systemConfigService.selectAllConfig().get("delete_topic_score")
-                .toString()));
-        userService.update(user);
+        scoreService.change(topic.getUserId(), -Integer.parseInt(systemConfigService.selectAllConfig().get("delete_topic_score")
+                .toString()), ScoreLog.TOPIC_DELETE, topic.getTitle(), topic.getId());
         // 删除索引
         indexedService.deleteTopicIndex(String.valueOf(topic.getId()));
         // 逻辑删除话题（@TableLogic 自动改写为 UPDATE SET deleted=1）
@@ -194,10 +196,8 @@ public class TopicService implements ITopicService {
     @Override
     public void restore(Topic topic) {
         // 加回用户积分
-        User user = userService.selectById(topic.getUserId());
-        user.setScore(user.getScore() + Integer.parseInt(systemConfigService.selectAllConfig().get("delete_topic_score")
-                .toString()));
-        userService.update(user);
+        scoreService.change(topic.getUserId(), Integer.parseInt(systemConfigService.selectAllConfig().get("delete_topic_score")
+                .toString()), ScoreLog.TOPIC_RESTORE, topic.getTitle(), topic.getId());
         // 重新索引
         indexedService.indexTopic(String.valueOf(topic.getId()), topic.getTitle(), topic.getContent());
         // 恢复（使用自定义SQL绕过@TableLogic的deleted=0过滤）
@@ -254,21 +254,20 @@ public class TopicService implements ITopicService {
         // 将点赞用户id的字符串转成集合
         Set<String> strings = StringUtils.commaDelimitedListToSet(upIds);
         // 把新的点赞用户id添加进集合，这里用set，正好可以去重，如果集合里已经有用户的id了，那么这次动作被视为取消点赞
-        Integer userScore = user.getScore();
-        if (strings.contains(String.valueOf(user.getId()))) { // 取消点赞行为
+        int upScore = Integer.parseInt(systemConfigService.selectAllConfig().get("up_topic_score").toString());
+        boolean cancel = strings.contains(String.valueOf(user.getId()));
+        if (cancel) { // 取消点赞行为
             strings.remove(String.valueOf(user.getId()));
-            userScore -= Integer.parseInt(systemConfigService.selectAllConfig().get("up_topic_score").toString());
         } else { // 点赞行为
             strings.add(String.valueOf(user.getId()));
-            userScore += Integer.parseInt(systemConfigService.selectAllConfig().get("up_topic_score").toString());
         }
         // 再把这些id按逗号隔开组成字符串
         topic.setUpIds(StringUtils.collectionToCommaDelimitedString(strings));
         // 更新评论
         this.update(topic, null);
         // 增加用户积分
-        user.setScore(userScore);
-        userService.update(user);
+        scoreService.change(user, cancel ? -upScore : upScore, cancel ? ScoreLog.TOPIC_UNVOTE : ScoreLog.TOPIC_VOTE,
+                topic.getTitle(), topic.getId());
         return strings.size();
     }
 
