@@ -1,5 +1,7 @@
 package co.yiiu.pybbs.service.impl;
 
+import co.yiiu.pybbs.model.ScoreLog;
+
 import co.yiiu.pybbs.exception.ApiAssert;
 import co.yiiu.pybbs.exception.ApiException;
 import co.yiiu.pybbs.mapper.ExchangeOrderMapper;
@@ -35,6 +37,8 @@ public class ExchangeService implements IExchangeService {
     private static final int MAX_SCORE = 10_000_000;
     private static final int MAX_REWARD_TEXT = 5000;
 
+    @Resource
+    private ScoreService scoreService;
     @Resource
     private ExchangeProductMapper productMapper;
     @Resource
@@ -108,6 +112,7 @@ public class ExchangeService implements IExchangeService {
         order.setStatus(ExchangeOrder.DONE); // 自动发放，不需要管理员再处理
         order.setInTime(new Date());
         orderMapper.insert(order);
+        if (product.getScore() != 0) scoreService.log(user.getId(), -product.getScore(), ScoreLog.EXCHANGE, product.getName(), order.getId());
 
         User latest = userService.selectByIdWithoutCache(user.getId());
         // 积分是 SQL 直接改的，通知一下缓存插件（没装插件时是空方法）
@@ -264,6 +269,7 @@ public class ExchangeService implements IExchangeService {
         // 先把状态改成“已取消”（原子，已取消的不能再取消），成功了才退积分、加库存：重复点取消不会重复退积分
         ApiAssert.isTrue(orderMapper.markCanceled(id, cleanRemark(remark)) == 1, "这条兑换记录已经取消过了");
         userMapper.addScore(order.getUserId(), order.getScore());
+        if (order.getScore() != 0) scoreService.log(order.getUserId(), order.getScore(), ScoreLog.EXCHANGE_REFUND, order.getProductName(), order.getId());
         productMapper.increaseStock(order.getProductId());
         User user = userService.selectByIdWithoutCache(order.getUserId());
         if (user != null) SpringContextUtil.getBean(UserService.class).delRedisUser(user);

@@ -83,6 +83,8 @@
 | `POST /api/market/item/{id}/buy` | 购买：原子地占库存、扣买家积分、全额加给卖家，成功后返回 `reward`；不能买自己的 | —（新功能） |
 | `GET /api/market/orders`、`/sales` | 我买到的（含内容）/ 我卖出的（买家、收入） | —（新功能） |
 | `GET /admin/market/item/list`、`POST /item/remove`、`/item/restore` | 后台审核集市商品（能看到内容）、违规下架 / 恢复 | —（新功能） |
+| `POST /api/checkin/card/buy`、`POST /api/checkin/makeup`（JSON `{date}`）；`GET /api/checkin/status` 多了 `cards`、`cardPrice`、`makeupDays`、`missedDays` | 补签卡：积分购买、补签最近 N 天内漏掉的一天 | —（新功能） |
+| `GET /admin/score_log/list?username=&type=&start=&end=&pageNo=`、`POST /admin/checkin_card/grant`（表单 `username`、`count`，负数收回） | 后台积分明细（含增减合计、类型列表、按用户名查时附带用户当前积分和补签卡数）、发放补签卡 | —（新功能） |
 | `GET /admin/file/orphan/list?graceDays=`、`POST /admin/file/orphan/delete`（表单 `keys` 可重复） | 存储桶疑似废弃文件（没被引用、上传超过 N 天）列表和批量删除；删除前后端重新检查，已被引用的放在 `skipped` 返回 | —（新功能） |
 | `GET /api/comment/{id}` | 取单条评论（编辑页用） | `/comment/edit/{id}` 页面 |
 | 话题详情 `GET /api/topic/{id}` 增加 `otherTopics` | 作者的其他话题 | `tag_other_topic` |

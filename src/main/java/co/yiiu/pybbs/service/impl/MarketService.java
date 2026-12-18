@@ -1,5 +1,7 @@
 package co.yiiu.pybbs.service.impl;
 
+import co.yiiu.pybbs.model.ScoreLog;
+
 import co.yiiu.pybbs.exception.ApiAssert;
 import co.yiiu.pybbs.mapper.MarketItemMapper;
 import co.yiiu.pybbs.mapper.MarketOrderMapper;
@@ -43,6 +45,8 @@ public class MarketService implements IMarketService {
     /** 每个用户同时最多挂这么多件（没被管理员下架的），防止刷屏 */
     private static final int MAX_ITEMS_PER_USER = 20;
 
+    @Resource
+    private ScoreService scoreService;
     @Resource
     private MarketItemMapper itemMapper;
     @Resource
@@ -327,6 +331,10 @@ public class MarketService implements IMarketService {
         order.setRewardFiles(item.getRewardFiles());
         order.setInTime(new Date());
         orderMapper.insert(order);
+        if (item.getScore() != 0) {
+            scoreService.log(buyer.getId(), -item.getScore(), ScoreLog.MARKET_BUY, item.getName(), order.getId());
+            scoreService.log(item.getSellerId(), item.getScore(), ScoreLog.MARKET_SELL, item.getName() + "（买家：" + buyer.getUsername() + "）", order.getId());
+        }
 
         refreshUserCache(item.getSellerId());
         User latest = userService.selectByIdWithoutCache(buyer.getId());

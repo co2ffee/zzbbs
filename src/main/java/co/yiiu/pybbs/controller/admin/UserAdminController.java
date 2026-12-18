@@ -1,5 +1,9 @@
 package co.yiiu.pybbs.controller.admin;
 
+import co.yiiu.pybbs.model.AdminUser;
+import co.yiiu.pybbs.model.ScoreLog;
+import co.yiiu.pybbs.service.impl.ScoreService;
+
 import co.yiiu.pybbs.model.User;
 import co.yiiu.pybbs.service.IUserService;
 import co.yiiu.pybbs.util.Result;
@@ -22,6 +26,8 @@ import javax.annotation.Resource;
 @RequestMapping("/admin/user")
 public class UserAdminController extends BaseAdminController {
 
+    @Resource
+    private ScoreService scoreService;
     @Resource
     private IUserService userService;
 
@@ -56,7 +62,14 @@ public class UserAdminController extends BaseAdminController {
         }
         // 如果邮件接收通知没有勾选，user对象里的属性就是null，手动设置成false
         if (user.getEmailNotification() == null) user.setEmailNotification(false);
+        User before = userService.selectByIdNoCatch(user.getId());
         userService.update(user);
+        // 后台直接改了积分：记一条积分明细（差额）
+        if (before != null && user.getScore() != null && before.getScore() != null && !user.getScore().equals(before.getScore())) {
+            AdminUser admin = getAdminUser();
+            scoreService.log(user.getId(), user.getScore() - before.getScore(), ScoreLog.ADMIN_EDIT,
+                    "管理员 " + (admin == null ? "" : admin.getUsername()) + " 修改", null);
+        }
         return success();
     }
 
